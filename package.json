@@ -1,0 +1,10 @@
+{
+  "name": "flowmusic-web-zh-cn",
+  "version": "1.0.0",
+  "description": "Native Chinese localization userscript for Google Flow Music (flowmusic.app / flowmusic.google)",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build-userscript.js",
+    "test": "node --test tests/engine.test.js"
+  }
+}
