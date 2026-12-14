@@ -3,7 +3,7 @@
 // @name:zh-CN   Google Flow Music 原生中文汉化
 // @name:zh-TW   Google Flow Music 原生中文漢化
 // @namespace    https://github.com/MilkorCoke/flowmusic-web-zh-cn
-// @version      1.0.0
+// @version      1.1.0
 // @description  为 Google Flow Music (flowmusic.app / flowmusic.google) 提供打开即生效的原生实时中文汉化，覆盖 AI 制作人、四分轨、工坊、MV 与配额设置，严格隔离歌词与对话正文。
 // @author       MilkorCoke
 // @license      MIT
@@ -48,7 +48,6 @@
     'CODE',
     'KBD',
     'SAMP',
-    'TEXTAREA',
     'SVG',
     'MATH',
     'CANVAS',
@@ -58,6 +57,10 @@
     'AUDIO',
     'VIDEO'
   ]);
+
+  // Elements whose attributes (placeholder/title/aria-label) SHOULD be translated,
+  // but whose inner text / user-typed value must NEVER be touched.
+  const ATTR_ONLY_TAGS = new Set(['TEXTAREA', 'INPUT']);
 
   const HARD_ISOLATION_SELECTOR = [
     'pre',
@@ -92,7 +95,8 @@
   const LOWER_WORDS_EXCLUDE = new Set([
     'on', 'off', 'no', 'ok', 'all', 'new', 'key', 'play', 'other',
     'cover', 'more', 'back', 'free', 'dark', 'light', 'share', 'copy',
-    'add', 'save', 'edit', 'send', 'stop', 'mute', 'solo', 'loop'
+    'add', 'save', 'edit', 'send', 'stop', 'mute', 'solo', 'loop',
+    'manage', 'invite', 'connect', 'skip', 'vote'
   ]);
 
   const TRANSLATABLE_ATTRS = ['placeholder', 'title', 'aria-label'];
@@ -113,8 +117,19 @@
   }
 
   function translateDynamicPattern(norm, isTw) {
+    // "Today at 8:22 PM" / "Yesterday at 3:15 PM"
+    let m = norm.match(/^(Today|Yesterday)\s+at\s+(.+)$/i);
+    if (m) {
+      const day = /^today/i.test(m[1]) ? '今天' : '昨天';
+      return `${day} ${m[2]}`;
+    }
+
+    // "10555 available"
+    m = norm.match(/^([\d,]+)\s+available$/i);
+    if (m) return `${m[1]} ${isTw ? '可用' : '可用'}`;
+
     // "500 credits" / "3,000 credits left" / "1,200 credits remaining"
-    let m = norm.match(/^([\d,]+)\s+credits?(?:\s+(left|remaining))?$/i);
+    m = norm.match(/^([\d,]+)\s+credits?(?:\s+(left|remaining|available))?$/i);
     if (m) {
       const unit = isTw ? ' 點數' : ' 点数';
       if (m[2]) return (isTw ? '剩餘 ' : '剩余 ') + m[1] + unit;
@@ -125,13 +140,24 @@
     m = norm.match(/^Buy\s+([\d,]+)\s+credits?$/i);
     if (m) return (isTw ? '購買 ' : '购买 ') + m[1] + (isTw ? ' 點數' : ' 点数');
 
-    // "12 songs" / "3 playlists" / "5 spaces" / "4 stems" / "2 tracks" / "10 videos"
-    m = norm.match(/^([\d,]+)\s+(songs?|tracks?|playlists?|spaces?|stems?|videos?|sessions?)$/i);
+    // "Level 3" / "3 day streak" / "3-day streak"
+    m = norm.match(/^Level\s+(\d+)$/i);
+    if (m) return (isTw ? '等級 ' : '等级 ') + m[1];
+
+    m = norm.match(/^(\d+)[\s-]days?\s+streak$/i);
+    if (m) return isTw ? `連續 ${m[1]} 天` : `连续 ${m[1]} 天`;
+
+    // "Listen for at least 10 seconds"
+    m = norm.match(/^Listen for at least (\d+) seconds?\.?$/i);
+    if (m) return isTw ? `請至少試聽 ${m[1]} 秒` : `请至少试听 ${m[1]} 秒`;
+
+    // "12 songs" / "3 playlists" / "5 spaces" / "4 stems" / "2 tracks" / "10 videos" / "3 projects"
+    m = norm.match(/^([\d,]+)\s+(songs?|tracks?|playlists?|spaces?|stems?|videos?|sessions?|projects?)$/i);
     if (m) {
       const k = m[2].toLowerCase();
       const map = isTw
-        ? { song: '首歌曲', track: '首曲目', playlist: '個播放清單', space: '個工坊', stem: '條分軌', video: '部影片', session: '個工作階段' }
-        : { song: '首歌曲', track: '首曲目', playlist: '个歌单', space: '个工坊', stem: '条分轨', video: '个视频', session: '个会话' };
+        ? { song: '首歌曲', track: '首曲目', playlist: '個播放清單', space: '個工坊', stem: '條分軌', video: '部影片', session: '個工作階段', project: '個專案' }
+        : { song: '首歌曲', track: '首曲目', playlist: '个歌单', space: '个工坊', stem: '条分轨', video: '个视频', session: '个会话', project: '个项目' };
       const base = k.replace(/s$/, '');
       if (map[base]) return `${m[1]} ${map[base]}`;
     }
@@ -243,12 +269,26 @@
       return false;
     }
 
-    shouldSkipElement(el) {
+    shouldSkipText(el) {
       if (this.isHardIsolated(el)) return true;
+      if (ATTR_ONLY_TAGS.has(el.tagName)) return true;
       if (
         typeof el.closest === 'function' &&
         el.closest(PROSE_ISOLATION_SELECTOR) &&
         !el.closest(UI_CONTROL_SELECTOR)
+      ) {
+        return true;
+      }
+      return false;
+    }
+
+    shouldSkipAttrs(el) {
+      if (this.isHardIsolated(el)) return true;
+      if (
+        typeof el.closest === 'function' &&
+        el.closest(PROSE_ISOLATION_SELECTOR) &&
+        !el.closest(UI_CONTROL_SELECTOR) &&
+        !ATTR_ONLY_TAGS.has(el.tagName)
       ) {
         return true;
       }
@@ -265,7 +305,7 @@
     translateTextNode(node) {
       if (!node || node.nodeType !== 3) return false;
       const parent = node.parentElement;
-      if (!parent || this.shouldSkipElement(parent)) return false;
+      if (!parent || this.shouldSkipText(parent)) return false;
 
       const curVal = node.nodeValue;
       if (!curVal || !curVal.trim()) return false;
@@ -297,7 +337,7 @@
     }
 
     translateElementAttrs(el) {
-      if (!el || el.nodeType !== 1 || this.shouldSkipElement(el)) return false;
+      if (!el || el.nodeType !== 1 || this.shouldSkipAttrs(el)) return false;
       let changed = false;
 
       for (const attr of TRANSLATABLE_ATTRS) {
@@ -345,6 +385,7 @@
       if (rootNode.nodeType === 1) {
         if (this.isHardIsolated(rootNode)) return;
         this.translateElementAttrs(rootNode);
+        if (ATTR_ONLY_TAGS.has(rootNode.tagName)) return;
       }
 
       const stack = [rootNode];
@@ -359,7 +400,9 @@
             this.translateTextNode(child);
           } else if (child.nodeType === 1 && !this.isHardIsolated(child)) {
             this.translateElementAttrs(child);
-            stack.push(child);
+            if (!ATTR_ONLY_TAGS.has(child.tagName)) {
+              stack.push(child);
+            }
           }
         }
       }
@@ -561,7 +604,6 @@
   "Terms of Service": "服务条款",
   "Terms": "条款",
   "About": "关于",
-
   "New session": "新建会话",
   "New Session": "新建会话",
   "New chat": "新建对话",
@@ -606,7 +648,6 @@
   "Stop voice mode": "结束语音模式",
   "Mute microphone": "静音麦克风",
   "Unmute microphone": "取消静音麦克风",
-
   "Chat settings": "聊天设置",
   "Chat Settings": "聊天设置",
   "Model": "模型",
@@ -631,7 +672,6 @@
   "Remembered facts": "记忆信息",
   "Memory": "记忆",
   "Clear memory": "清除记忆",
-
   "Add": "添加",
   "Attach": "添加附件",
   "Recording": "录音",
@@ -649,7 +689,6 @@
   "Photos": "照片",
   "Camera": "相机",
   "Drop files here": "将文件拖拽到此处",
-
   "Cover": "翻唱",
   "Create cover": "创建翻唱",
   "Replace": "替换片段",
@@ -713,7 +752,6 @@
   "Export plugin": "导出插件",
   "Export VST3/AU": "导出 VST3/AU 插件",
   "Export audio": "导出音频",
-
   "Play": "播放",
   "Pause": "暂停",
   "Next": "下一首",
@@ -739,7 +777,6 @@
   "Hide lyrics": "隐藏歌词",
   "Copy lyrics": "复制歌词",
   "Copy prompt": "复制提示词",
-
   "Publish": "发布",
   "Published": "已发布",
   "Unpublish": "取消发布",
@@ -798,7 +835,6 @@
   "No playlists yet": "暂无歌单",
   "No spaces yet": "暂无工坊",
   "Empty": "空",
-
   "Credits": "点数",
   "AI Credits": "AI 点数",
   "Credits remaining": "剩余点数",
@@ -821,7 +857,6 @@
   "Current plan": "当前方案",
   "Invite friends": "邀请好友",
   "Earn credits": "赚取点数",
-
   "Theme": "主题",
   "Appearance": "外观",
   "Dark": "深色",
@@ -846,7 +881,117 @@
   "Custom": "自定义",
   "New": "新",
   "Beta": "测试版",
-  "Preview": "预览"
+  "Preview": "预览",
+  "Projects": "项目",
+  "Project": "项目",
+  "New project": "新建项目",
+  "New Project": "新建项目",
+  "Create project": "创建项目",
+  "Add to project": "添加到项目",
+  "Remove from project": "从项目移除",
+  "Edit project details": "编辑项目详情",
+  "No projects yet": "暂无项目",
+  "Turntable": "唱盘评测",
+  "Invite": "邀请",
+  "Welcome to the studio": "欢迎来到工作室",
+  "Your Producer is here": "你的 AI 制作人已就绪",
+  "Today": "今天",
+  "Yesterday": "昨天",
+  "Account settings": "账号设置",
+  "Account Settings": "账号设置",
+  "Submit to Featured": "投稿至精选",
+  "Updates": "更新日志",
+  "What's new": "最新动态",
+  "Release notes": "版本说明",
+  "Try Google Flow": "体验 Google Flow",
+  "Pricing": "价格方案",
+  "Learn more": "了解更多",
+  "FAQ": "常见问题",
+  "Community": "社区",
+  "Community Guidelines": "社区准则",
+  "Guidelines": "使用指南",
+  "Prompt guide": "提示词指南",
+  "Documentation": "帮助文档",
+  "Blog": "博客",
+  "Support": "技术支持",
+  "Contact us": "联系我们",
+  "Report an issue": "反馈问题",
+  "Copyright": "版权说明",
+  "Legal": "法律条款",
+  "Auto": "自动",
+  "Manage": "管理",
+  "Moderate lyrics": "歌词内容审核",
+  "Generate clean lyrics only": "仅生成健康无敏感词的歌词",
+  "Visible watermarking": "可见水印",
+  "Adds a visible identifier to images and videos to show they were generated with AI": "在图片和视频中添加可见标识，表明其由 AI 生成",
+  "Choose the default color mode": "选择默认配色模式",
+  "AI Features": "AI 功能",
+  "After Hours": "离线灵感（After Hours）",
+  "Allow the agent to suggest music edits and remixes while you are away. These suggestions do not use your credits.": "允许智能体在你离开时推荐音乐编辑与重混方案，此类建议不消耗点数。",
+  "Help Improve Google Flow Music": "帮助改进 Google Flow Music",
+  "Allow your content to be used to improve Google Flow Music": "允许使用你的内容来帮助改进 Google Flow Music",
+  "available": "可用",
+  "Available": "可用",
+  "Recent activity": "最近活动",
+  "Credit history": "点数记录",
+  "Usage history": "使用记录",
+  "Connected accounts": "已关联账号",
+  "Connect": "关联",
+  "Disconnect": "取消关联",
+  "Delete account": "删除账号",
+  "Export data": "导出数据",
+  "Subscription & Billing": "订阅与账单",
+  "Billing & Plans": "账单与方案",
+  "Customize producer": "自定义制作人",
+  "Customize Google Flow Music": "自定义 Google Flow Music",
+  "Memories": "记忆",
+  "Manage memories": "管理记忆",
+  "Current level": "当前等级",
+  "Next level": "下一等级",
+  "Streak": "连续天数",
+  "Actions to complete": "待完成操作",
+  "Share instructions that are auto-enabled in new sessions": "设置在新会话中自动启用的指令",
+  "Set up custom slash commands": "配置自定义斜杠命令",
+  "Add instruction": "添加指令",
+  "Add flow": "添加工作流",
+  "New flow": "新建工作流",
+  "Sample A": "样本 A",
+  "Sample B": "样本 B",
+  "Vote": "投票",
+  "Vote for A": "投给样本 A",
+  "Vote for B": "投给样本 B",
+  "Tie": "平局",
+  "Both are good": "两者都好",
+  "Neither": "都不满意",
+  "Skip": "跳过",
+  "Next pair": "下一组",
+  "Get extra AI credits": "获取额外 AI 点数",
+  "Earn extra AI credits": "赚取额外 AI 点数",
+  "Login": "登录",
+  "Sign up": "注册",
+  "Continue with Google": "使用 Google 账号继续",
+  "Get started": "开始使用",
+  "Compare plans": "对比方案",
+  "Most popular": "最受欢迎",
+  "Best value": "超值推荐",
+  "Billed monthly": "按月计费",
+  "Billed yearly": "按年计费",
+  "Save 20%": "立省 20%",
+  "Buy credit pack": "购买点数包",
+  "Unlimited": "无限制",
+  "Cancel subscription": "取消订阅",
+  "Manage plan": "管理方案",
+  "Rename session": "重命名会话",
+  "Delete session": "删除会话",
+  "Share session": "分享会话",
+  "Pin session": "置顶会话",
+  "Unpin session": "取消置顶",
+  "Copy session link": "复制会话链接",
+  "Create music video from song": "为歌曲制作音乐视频",
+  "View song": "查看歌曲",
+  "Song details": "歌曲详情",
+  "Created": "创建时间",
+  "Updated": "更新时间"
 };
   const DICT_TW = {
   "Home": "首頁",
@@ -886,7 +1031,6 @@
   "Terms of Service": "服務條款",
   "Terms": "條款",
   "About": "關於",
-
   "New session": "新增工作階段",
   "New Session": "新增工作階段",
   "New chat": "新增對話",
@@ -927,7 +1071,6 @@
   "Stop voice mode": "結束語音模式",
   "Mute microphone": "靜音麥克風",
   "Unmute microphone": "取消靜音麥克風",
-
   "Chat settings": "聊天設定",
   "Chat Settings": "聊天設定",
   "Select model": "選擇模型",
@@ -949,7 +1092,6 @@
   "Remembered facts": "記憶資訊",
   "Memory": "記憶",
   "Clear memory": "清除記憶",
-
   "Add": "新增",
   "Attach": "新增附件",
   "Recording": "錄音",
@@ -966,7 +1108,6 @@
   "Images": "圖片",
   "Camera": "相機",
   "Drop files here": "將檔案拖曳至此處",
-
   "Create cover": "建立翻唱",
   "Replace": "替換片段",
   "Replace section": "替換片段",
@@ -1023,7 +1164,6 @@
   "Export plugin": "匯出外掛",
   "Export VST3/AU": "匯出 VST3/AU 外掛",
   "Export audio": "匯出音訊",
-
   "Pause": "暫停",
   "Mute": "靜音",
   "Unmute": "取消靜音",
@@ -1044,7 +1184,6 @@
   "Hide lyrics": "隱藏歌詞",
   "Copy lyrics": "複製歌詞",
   "Copy prompt": "複製提示詞",
-
   "Publish": "發布",
   "Published": "已發布",
   "Unpublish": "取消發布",
@@ -1094,7 +1233,6 @@
   "No songs yet": "尚無歌曲",
   "No playlists yet": "尚無播放清單",
   "No spaces yet": "尚無工坊",
-
   "Credits": "點數",
   "AI Credits": "AI 點數",
   "Credits remaining": "剩餘點數",
@@ -1114,7 +1252,6 @@
   "Current plan": "目前方案",
   "Invite friends": "邀請好友",
   "Earn credits": "賺取點數",
-
   "Theme": "主題",
   "Appearance": "外觀",
   "Dark": "深色",
@@ -1136,7 +1273,107 @@
   "Default": "預設",
   "Custom": "自訂",
   "Beta": "測試版",
-  "Preview": "預覽"
+  "Preview": "預覽",
+  "Projects": "專案",
+  "Project": "專案",
+  "New project": "新增專案",
+  "New Project": "新增專案",
+  "Create project": "建立專案",
+  "Add to project": "加入專案",
+  "Remove from project": "從專案移除",
+  "Edit project details": "編輯專案詳細資訊",
+  "No projects yet": "尚無專案",
+  "Turntable": "唱盤評測",
+  "Invite": "邀請",
+  "Welcome to the studio": "歡迎來到工作室",
+  "Your Producer is here": "你的 AI 製作人已就緒",
+  "Account settings": "帳戶設定",
+  "Account Settings": "帳戶設定",
+  "Submit to Featured": "投稿至精選",
+  "Updates": "更新日誌",
+  "What's new": "最新動態",
+  "Release notes": "版本說明",
+  "Try Google Flow": "體驗 Google Flow",
+  "Pricing": "定價方案",
+  "Learn more": "瞭解更多",
+  "FAQ": "常見問題",
+  "Community": "社群",
+  "Community Guidelines": "社群規範",
+  "Prompt guide": "提示詞指南",
+  "Documentation": "說明文件",
+  "Blog": "部落格",
+  "Support": "技術支援",
+  "Contact us": "聯絡我們",
+  "Report an issue": "回報問題",
+  "Copyright": "版權說明",
+  "Legal": "法律條款",
+  "Auto": "自動",
+  "Moderate lyrics": "歌詞內容審核",
+  "Generate clean lyrics only": "僅產生健康無敏感詞的歌詞",
+  "Visible watermarking": "可見浮水印",
+  "Adds a visible identifier to images and videos to show they were generated with AI": "在圖片和影片中加入可見標識，表明其由 AI 產生",
+  "Choose the default color mode": "選擇預設配色模式",
+  "After Hours": "離線靈感（After Hours）",
+  "Allow the agent to suggest music edits and remixes while you are away. These suggestions do not use your credits.": "允許代理在你離開時推薦音樂編輯與重混方案，此類建議不消耗點數。",
+  "Help Improve Google Flow Music": "協助改進 Google Flow Music",
+  "Allow your content to be used to improve Google Flow Music": "允許使用你的內容來協助改進 Google Flow Music",
+  "Recent activity": "最近活動",
+  "Credit history": "點數紀錄",
+  "Usage history": "使用紀錄",
+  "Connected accounts": "已連結帳戶",
+  "Connect": "連結",
+  "Disconnect": "中斷連結",
+  "Delete account": "刪除帳戶",
+  "Export data": "匯出資料",
+  "Subscription & Billing": "訂閱與帳單",
+  "Billing & Plans": "帳單與方案",
+  "Customize producer": "自訂製作人",
+  "Customize Google Flow Music": "自訂 Google Flow Music",
+  "Memories": "記憶",
+  "Manage memories": "管理記憶",
+  "Current level": "目前等級",
+  "Next level": "下一等級",
+  "Streak": "連續天數",
+  "Share instructions that are auto-enabled in new sessions": "設定在新工作階段中自動啟用的指令",
+  "Set up custom slash commands": "設定自訂斜線指令",
+  "Add instruction": "新增指令",
+  "Add flow": "新增工作流程",
+  "New flow": "新增工作流程",
+  "Sample A": "樣本 A",
+  "Sample B": "樣本 B",
+  "Vote for A": "投給樣本 A",
+  "Vote for B": "投給樣本 B",
+  "Tie": "平手",
+  "Both are good": "兩者都好",
+  "Neither": "都不滿意",
+  "Skip": "略過",
+  "Next pair": "下一組",
+  "Get extra AI credits": "取得額外 AI 點數",
+  "Earn extra AI credits": "賺取額外 AI 點數",
+  "Login": "登入",
+  "Sign up": "註冊",
+  "Continue with Google": "使用 Google 帳戶繼續",
+  "Get started": "開始使用",
+  "Compare plans": "比較方案",
+  "Most popular": "最受歡迎",
+  "Best value": "超值推薦",
+  "Billed monthly": "按月計費",
+  "Billed yearly": "按年計費",
+  "Save 20%": "現省 20%",
+  "Buy credit pack": "購買點數包",
+  "Unlimited": "無限制",
+  "Cancel subscription": "取消訂閱",
+  "Rename session": "重新命名工作階段",
+  "Delete session": "刪除工作階段",
+  "Share session": "分享工作階段",
+  "Pin session": "釘選工作階段",
+  "Unpin session": "取消釘選",
+  "Copy session link": "複製工作階段連結",
+  "Create music video from song": "為歌曲製作音樂影片",
+  "View song": "檢視歌曲",
+  "Song details": "歌曲詳細資訊",
+  "Created": "建立時間",
+  "Updated": "更新時間"
 };
 
   const config = loadConfig();

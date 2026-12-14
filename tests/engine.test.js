@@ -163,4 +163,54 @@ test('supports hot-switching zh-CN / zh-TW / en and dynamic patterns', () => {
   assert.equal(translateDynamicPattern('4 stems', false), '4 条分轨');
   assert.equal(translateDynamicPattern('Download WAV', false), '下载 WAV');
   assert.equal(translateDynamicPattern('Lyria 3.5 (Default)', false), 'Lyria 3.5（默认）');
+  assert.equal(translateDynamicPattern('Today at 8:22 PM', false), '今天 8:22 PM');
+  assert.equal(translateDynamicPattern('Yesterday at 3:15 PM', false), '昨天 3:15 PM');
+  assert.equal(translateDynamicPattern('10555 available', false), '10555 可用');
+  assert.equal(translateDynamicPattern('Level 4', false), '等级 4');
+});
+
+test('translates textarea placeholder while isolating textarea user text and covers all screenshot pages', () => {
+  const doc = createDoc();
+  const textarea = new MockElement('textarea', { placeholder: 'Ask Producer...' });
+  const typedText = new MockText('Explore');
+  textarea.appendChild(typedText);
+
+  const items = [
+    ['Projects', '项目'],
+    ['Turntable', '唱盘评测'],
+    ['Invite', '邀请'],
+    ['Welcome to the studio', '欢迎来到工作室'],
+    ['Your Producer is here', '你的 AI 制作人已就绪'],
+    ['Account settings', '账号设置'],
+    ['Submit to Featured', '投稿至精选'],
+    ['Updates', '更新日志'],
+    ['Try Google Flow', '体验 Google Flow'],
+    ['Pricing', '价格方案'],
+    ['Learn more', '了解更多'],
+    ['Manage', '管理'],
+    ['Moderate lyrics', '歌词内容审核'],
+    ['Visible watermarking', '可见水印'],
+    ['AI Features', 'AI 功能'],
+    ['After Hours', '离线灵感（After Hours）'],
+    ['Help Improve Google Flow Music', '帮助改进 Google Flow Music'],
+    [' available', ' 可用']
+  ];
+
+  const nodes = items.map(([en]) => {
+    const span = new MockElement('span');
+    const txt = new MockText(en);
+    span.appendChild(txt);
+    doc.body.appendChild(span);
+    return txt;
+  });
+  doc.body.appendChild(textarea);
+
+  const engine = new FlowMusicLocalizationEngine({ document: doc, dictSc, dictTw, locale: 'zh-CN' });
+  engine.translateSubtree(doc.body);
+
+  assert.equal(textarea.getAttribute('placeholder'), '向 AI 制作人提问...');
+  assert.equal(typedText.nodeValue, 'Explore');
+  items.forEach(([, zh], i) => {
+    assert.equal(nodes[i].nodeValue, zh);
+  });
 });

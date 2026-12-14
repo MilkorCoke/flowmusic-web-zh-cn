@@ -25,7 +25,6 @@
     'CODE',
     'KBD',
     'SAMP',
-    'TEXTAREA',
     'SVG',
     'MATH',
     'CANVAS',
@@ -35,6 +34,10 @@
     'AUDIO',
     'VIDEO'
   ]);
+
+  // Elements whose attributes (placeholder/title/aria-label) SHOULD be translated,
+  // but whose inner text / user-typed value must NEVER be touched.
+  const ATTR_ONLY_TAGS = new Set(['TEXTAREA', 'INPUT']);
 
   const HARD_ISOLATION_SELECTOR = [
     'pre',
@@ -69,7 +72,8 @@
   const LOWER_WORDS_EXCLUDE = new Set([
     'on', 'off', 'no', 'ok', 'all', 'new', 'key', 'play', 'other',
     'cover', 'more', 'back', 'free', 'dark', 'light', 'share', 'copy',
-    'add', 'save', 'edit', 'send', 'stop', 'mute', 'solo', 'loop'
+    'add', 'save', 'edit', 'send', 'stop', 'mute', 'solo', 'loop',
+    'manage', 'invite', 'connect', 'skip', 'vote'
   ]);
 
   const TRANSLATABLE_ATTRS = ['placeholder', 'title', 'aria-label'];
@@ -90,8 +94,19 @@
   }
 
   function translateDynamicPattern(norm, isTw) {
+    // "Today at 8:22 PM" / "Yesterday at 3:15 PM"
+    let m = norm.match(/^(Today|Yesterday)\s+at\s+(.+)$/i);
+    if (m) {
+      const day = /^today/i.test(m[1]) ? '今天' : '昨天';
+      return `${day} ${m[2]}`;
+    }
+
+    // "10555 available"
+    m = norm.match(/^([\d,]+)\s+available$/i);
+    if (m) return `${m[1]} ${isTw ? '可用' : '可用'}`;
+
     // "500 credits" / "3,000 credits left" / "1,200 credits remaining"
-    let m = norm.match(/^([\d,]+)\s+credits?(?:\s+(left|remaining))?$/i);
+    m = norm.match(/^([\d,]+)\s+credits?(?:\s+(left|remaining|available))?$/i);
     if (m) {
       const unit = isTw ? ' 點數' : ' 点数';
       if (m[2]) return (isTw ? '剩餘 ' : '剩余 ') + m[1] + unit;
@@ -102,13 +117,24 @@
     m = norm.match(/^Buy\s+([\d,]+)\s+credits?$/i);
     if (m) return (isTw ? '購買 ' : '购买 ') + m[1] + (isTw ? ' 點數' : ' 点数');
 
-    // "12 songs" / "3 playlists" / "5 spaces" / "4 stems" / "2 tracks" / "10 videos"
-    m = norm.match(/^([\d,]+)\s+(songs?|tracks?|playlists?|spaces?|stems?|videos?|sessions?)$/i);
+    // "Level 3" / "3 day streak" / "3-day streak"
+    m = norm.match(/^Level\s+(\d+)$/i);
+    if (m) return (isTw ? '等級 ' : '等级 ') + m[1];
+
+    m = norm.match(/^(\d+)[\s-]days?\s+streak$/i);
+    if (m) return isTw ? `連續 ${m[1]} 天` : `连续 ${m[1]} 天`;
+
+    // "Listen for at least 10 seconds"
+    m = norm.match(/^Listen for at least (\d+) seconds?\.?$/i);
+    if (m) return isTw ? `請至少試聽 ${m[1]} 秒` : `请至少试听 ${m[1]} 秒`;
+
+    // "12 songs" / "3 playlists" / "5 spaces" / "4 stems" / "2 tracks" / "10 videos" / "3 projects"
+    m = norm.match(/^([\d,]+)\s+(songs?|tracks?|playlists?|spaces?|stems?|videos?|sessions?|projects?)$/i);
     if (m) {
       const k = m[2].toLowerCase();
       const map = isTw
-        ? { song: '首歌曲', track: '首曲目', playlist: '個播放清單', space: '個工坊', stem: '條分軌', video: '部影片', session: '個工作階段' }
-        : { song: '首歌曲', track: '首曲目', playlist: '个歌单', space: '个工坊', stem: '条分轨', video: '个视频', session: '个会话' };
+        ? { song: '首歌曲', track: '首曲目', playlist: '個播放清單', space: '個工坊', stem: '條分軌', video: '部影片', session: '個工作階段', project: '個專案' }
+        : { song: '首歌曲', track: '首曲目', playlist: '个歌单', space: '个工坊', stem: '条分轨', video: '个视频', session: '个会话', project: '个项目' };
       const base = k.replace(/s$/, '');
       if (map[base]) return `${m[1]} ${map[base]}`;
     }
@@ -220,12 +246,26 @@
       return false;
     }
 
-    shouldSkipElement(el) {
+    shouldSkipText(el) {
       if (this.isHardIsolated(el)) return true;
+      if (ATTR_ONLY_TAGS.has(el.tagName)) return true;
       if (
         typeof el.closest === 'function' &&
         el.closest(PROSE_ISOLATION_SELECTOR) &&
         !el.closest(UI_CONTROL_SELECTOR)
+      ) {
+        return true;
+      }
+      return false;
+    }
+
+    shouldSkipAttrs(el) {
+      if (this.isHardIsolated(el)) return true;
+      if (
+        typeof el.closest === 'function' &&
+        el.closest(PROSE_ISOLATION_SELECTOR) &&
+        !el.closest(UI_CONTROL_SELECTOR) &&
+        !ATTR_ONLY_TAGS.has(el.tagName)
       ) {
         return true;
       }
@@ -242,7 +282,7 @@
     translateTextNode(node) {
       if (!node || node.nodeType !== 3) return false;
       const parent = node.parentElement;
-      if (!parent || this.shouldSkipElement(parent)) return false;
+      if (!parent || this.shouldSkipText(parent)) return false;
 
       const curVal = node.nodeValue;
       if (!curVal || !curVal.trim()) return false;
@@ -274,7 +314,7 @@
     }
 
     translateElementAttrs(el) {
-      if (!el || el.nodeType !== 1 || this.shouldSkipElement(el)) return false;
+      if (!el || el.nodeType !== 1 || this.shouldSkipAttrs(el)) return false;
       let changed = false;
 
       for (const attr of TRANSLATABLE_ATTRS) {
@@ -322,6 +362,7 @@
       if (rootNode.nodeType === 1) {
         if (this.isHardIsolated(rootNode)) return;
         this.translateElementAttrs(rootNode);
+        if (ATTR_ONLY_TAGS.has(rootNode.tagName)) return;
       }
 
       const stack = [rootNode];
@@ -336,7 +377,9 @@
             this.translateTextNode(child);
           } else if (child.nodeType === 1 && !this.isHardIsolated(child)) {
             this.translateElementAttrs(child);
-            stack.push(child);
+            if (!ATTR_ONLY_TAGS.has(child.tagName)) {
+              stack.push(child);
+            }
           }
         }
       }
