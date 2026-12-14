@@ -152,6 +152,37 @@
     m = norm.match(/^Download\s+(MP3|WAV|M4A|MP4|ZIP|FMX|Video|Audio|Stems)$/i);
     if (m) return (isTw ? '下載 ' : '下载 ') + m[1].toUpperCase();
 
+    // "Save 25%" / "Save 20%"
+    m = norm.match(/^Save\s+(\d+%)$/i);
+    if (m) return (isTw ? '現省 ' : '立省 ') + m[1];
+
+    // "8 concurrent generations"
+    m = norm.match(/^(\d+)\s+concurrent generations?$/i);
+    if (m) return isTw ? `${m[1]} 個並行產生任務` : `${m[1]} 个并发生成任务`;
+
+    // "3,000 Credits monthly (~600 songs)" / "3,000 monthly (~600 songs) + top-ups"
+    m = norm.match(/^([\d,]+)\s+(?:Credits\s+)?monthly\s*\(~([\d,]+)\s+songs?\)(\s*\+\s*top-ups)?$/i);
+    if (m) {
+      const plus = m[3] ? (isTw ? ' + 每日補充' : ' + 每日补充') : '';
+      return isTw
+        ? `每月 ${m[1]} 點數（約 ${m[2]} 首歌）${plus}`
+        : `每月 ${m[1]} 点数（约 ${m[2]} 首歌）${plus}`;
+    }
+
+    // "Songs (0)" / "Playlists (2)" / "Spaces (1)" / "Music Videos (3)"
+    m = norm.match(/^(Songs|Playlists|Music Videos|Videos|Spaces|Projects)\s*\((\d+)\)$/i);
+    if (m) {
+      const key = m[1].toLowerCase();
+      const map = isTw
+        ? { songs: '歌曲', playlists: '播放清單', 'music videos': '音樂影片', videos: '影片', spaces: '工坊', projects: '專案' }
+        : { songs: '歌曲', playlists: '歌单', 'music videos': '音乐视频', videos: '视频', spaces: '工坊', projects: '项目' };
+      if (map[key]) return `${map[key]} (${m[2]})`;
+    }
+
+    // "Playlist by CreatorName"
+    m = norm.match(/^Playlist by\s+(.+)$/i);
+    if (m) return (isTw ? '播放清單作者：' : '歌单作者：') + m[1];
+
     // "Show 5 more" / "See all (12)"
     m = norm.match(/^Show\s+(\d+)\s+more(\.\.\.|…)?$/i);
     if (m) return (isTw ? `顯示更多 (${m[1]})` : `显示更多 (${m[1]})`) + (m[2] || '');
